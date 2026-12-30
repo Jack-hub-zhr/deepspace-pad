@@ -35,6 +35,22 @@
       }
     }
   </script>
+  <!-- [deepspace-pad] faster loads: preload module roots, warm the scan host,
+       cache static files on disk so later visits skip the network (?nosw=1 disables). -->
+  <link rel="preconnect" href="https://dp-assets.eray.top" crossorigin />
+  <link rel="modulepreload" href="vendor/three.module.js" />
+  <link rel="modulepreload" href="vendor/three.webgpu.js" />
+  <link rel="modulepreload" href="vendor/three.tsl.js" />
+  <link rel="modulepreload" href="src/main.js?v=0.109.0" />
+  <script>
+    if ('serviceWorker' in navigator) {
+      const nosw = new URLSearchParams(location.search).has('nosw');
+      addEventListener('load', () => {
+        if (nosw) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
+        else navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
 </head>
 <body class="ui-space">
   <!-- brand: written by tools/brand.mjs -->
