@@ -1,3 +1,8 @@
+> **iPad 实验性适配 fork** · 基于 [Eray114514 的 深空 Deep Space](https://github.com/Eray114514/Deep-Space)（MIT + 署名）。
+> 在线游玩：https://deepspace-pad.onrender.com （Render 免费静态站；游戏完全在浏览器本地以 WebGPU 运行，服务器只发文件，无需 GPU 云主机）。
+> 本 fork 改动：① 放行平板门禁（手机仍拦截，`?mobilegate=1` 可恢复）；② 触屏虚拟手柄 `src/touch-pad.js`（`?notouch=1` 关闭）；③ 触屏首次加载默认 performance 画质。
+> ⚠️ 实验性：上游声明暂不支持移动端，游戏约需 9GB 内存。仅建议 16GB 内存的 iPad Pro M4（1TB/2TB 机型）+ iPadOS 26 Safari 尝试；8GB 机型大概率崩溃。
+
 <h1 align="center">
   <a href="https://dp.eray.top">
     <picture>
