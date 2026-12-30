@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title data-i18n="app.documentTitle">深空 · 连续宇宙</title>
   <link rel="icon" type="image/png" sizes="32x32" href="assets/deep-space-32.png" />
   <link rel="icon" type="image/svg+xml" sizes="any" href="assets/deep-space.svg" />
@@ -57,6 +57,22 @@
     (() => {
       // iPadOS calls itself a Mac; touch laptops are not matched.
       const agent = navigator.userAgent;
+      // [deepspace-pad] Tablets run the game locally (WebGPU on iPad M4 etc.);
+      // phones still get the gate. ?mobilegate=1 restores the old behavior.
+      const isTablet = /iPad/i.test(agent)
+        || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1)
+        || (/Android/i.test(agent) && !/Mobi/i.test(agent));
+      const params = new URLSearchParams(location.search);
+      if (isTablet && !params.has('mobilegate')) {
+        // First touch visit starts on the lightest preset unless a choice was saved.
+        try {
+          if (!params.has('quality') && !localStorage.getItem('deep-space.graphics.v1')) {
+            params.set('quality', 'performance');
+            location.replace(location.pathname + '?' + params + location.hash);
+          }
+        } catch {}
+        return;
+      }
       if (!/Android|iPhone|iPad|iPod|Mobi/i.test(agent)
           && !(/Macintosh/.test(agent) && navigator.maxTouchPoints > 1)) return;
       const gate = document.getElementById('mobile-gate');
@@ -716,6 +732,7 @@
   </section>
 
   <script type="module" src="src/i18n/boot.js?v=0.109.0"></script>
+  <script src="src/touch-pad.js?v=0.109.0" defer></script>
   <script type="module" src="src/main.js?v=0.109.0"></script>
 </body>
 </html>
