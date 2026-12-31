@@ -1,0 +1,558 @@
+
+const R=120000, FAR=2e6, LOGFAR=Math.log2(FAR+1);
+const G={gl:null,prog:{},mesh:{},tex:{},levels:[],flora:null,world:null,sys:0,
+  cam:{pos:[0,R+30000,0],vel:[0,0,0],yaw:0,pitch:-0.3,mode:'flight',grounded:false},
+  ship:{pos:null,yaw:0,visible:false},
+  auto:null,scan:{idx:-1,p:0},heat:0,shake:0,under:0,
+  time:0,sunAngle:0,settings:{quality:'auto',sens:1,invert:false,cruise:1,timeScale:3,audio:true},
+  save:null,started:false,paused:false,ctxLost:false,photo:false,shotReq:false,
+  scale:1,scaleCap:1,ema:16,frame:0,fps:60,touch:false,hudTick:0,saveTick:0,
+  warpBusy:false,tut:{},ms:{}};
+const SYS_NAMES=['天阙','瑞亚','居里','镇海','澜川','霜华','燧火','澄海','苍梧','玄圃','流沙','极光','白泽','青丘','扶摇','归墟','星阑','望舒','羲和','天狼','南门','织女','河鼓','天津'];
+const TYPES={
+  lush:{label:'繁茂',hOff:0,tOff:0,mOff:0.12,cover:0.62,lava:0,aurora:0,
+    grass:[0.31,0.56,0.29],forest:[0.16,0.4,0.22],sand:[0.85,0.75,0.54],rock:[0.49,0.5,0.53],snow:[0.93,0.96,0.98],
+    deep:[0.05,0.24,0.37],shallow:[0.18,0.5,0.59],zenith:[0.2,0.42,0.78],horizon:[0.72,0.84,0.93],sunTint:[1,0.6,0.35]},
+  ocean:{label:'海洋',hOff:260,tOff:0.08,mOff:0.1,cover:0.7,lava:0,aurora:0,
+    grass:[0.34,0.63,0.42],forest:[0.18,0.46,0.3],sand:[0.88,0.81,0.6],rock:[0.5,0.52,0.55],snow:[0.93,0.96,0.98],
+    deep:[0.03,0.18,0.34],shallow:[0.15,0.52,0.62],zenith:[0.18,0.44,0.8],horizon:[0.7,0.85,0.95],sunTint:[1,0.62,0.36]},
+  desert:{label:'荒漠',hOff:-140,tOff:0.3,mOff:-0.35,cover:0.22,lava:0,aurora:0,
+    grass:[0.72,0.59,0.37],forest:[0.55,0.46,0.28],sand:[0.85,0.66,0.4],rock:[0.63,0.42,0.26],snow:[0.95,0.93,0.9],
+    deep:[0.06,0.22,0.3],shallow:[0.2,0.48,0.5],zenith:[0.3,0.45,0.7],horizon:[0.91,0.79,0.63],sunTint:[1,0.55,0.28]},
+  ice:{label:'冰封',hOff:60,tOff:-0.55,mOff:0,cover:0.5,lava:0,aurora:0,
+    grass:[0.75,0.83,0.9],forest:[0.55,0.66,0.76],sand:[0.8,0.86,0.92],rock:[0.62,0.7,0.77],snow:[0.91,0.95,0.99],
+    deep:[0.05,0.2,0.32],shallow:[0.2,0.45,0.55],zenith:[0.25,0.45,0.72],horizon:[0.81,0.89,0.95],sunTint:[1,0.7,0.45]},
+  volcanic:{label:'火山',hOff:-60,tOff:0.3,mOff:-0.2,cover:0.55,lava:1,aurora:0,
+    grass:[0.29,0.25,0.22],forest:[0.24,0.2,0.18],sand:[0.35,0.29,0.25],rock:[0.23,0.2,0.21],snow:[0.5,0.46,0.44],
+    deep:[0.1,0.08,0.08],shallow:[0.3,0.16,0.1],zenith:[0.35,0.3,0.4],horizon:[0.85,0.63,0.5],sunTint:[1,0.45,0.2]},
+  aurora:{label:'极光',hOff:80,tOff:-0.5,mOff:0.05,cover:0.35,lava:0,aurora:1,
+    grass:[0.7,0.8,0.88],forest:[0.45,0.58,0.7],sand:[0.78,0.85,0.92],rock:[0.58,0.66,0.75],snow:[0.9,0.95,1],
+    deep:[0.04,0.16,0.3],shallow:[0.16,0.42,0.55],zenith:[0.16,0.34,0.62],horizon:[0.72,0.85,0.93],sunTint:[0.9,0.65,0.5]}};
+const TYPE_SEQ=['lush','ocean','lush','desert','ice','volcanic','aurora','ocean','desert','lush','ice','aurora','volcanic','ocean','lush','desert','aurora','ice','lush','ocean','volcanic','desert','ice','aurora'];
+const SYSTEMS=SYS_NAMES.map((name,i)=>{
+  const rnd=mulberry(20260+i*7919);
+  const arm=i%2, t=i/24;
+  const ang=arm*Math.PI+t*4.2+rnd()*0.5;
+  const rad=0.12+t*0.82+rnd()*0.06;
+  return {id:i,name,type:TYPE_SEQ[i],seed:20260+i*7919,
+    mx:Math.cos(ang)*rad,my:Math.sin(ang)*rad*0.62,dist:Math.round(rad*52+2)};
+});
+const SAVE_KEY='deepspace-pad.save.v1';
+function loadSave(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY));if(s&&s.v===1)return s;}catch(e){}return null;}
+function newSave(seed){return {v:1,seed,sys:0,data:0,eng:0,scan:0,surveyed:{},visited:[],tut:{},ms:{},settings:{...G.settings}};}
+function persist(){try{G.save.settings={...G.settings};localStorage.setItem(SAVE_KEY,JSON.stringify(G.save));}catch(e){}}
+function makeWorld(sysId){
+  const sys=SYSTEMS[sysId];
+  const rnd=mulberry(sys.seed);
+  const T=TYPES[sys.type];
+  const seed=[rnd()*37,rnd()*41,rnd()*43];
+  const axis=norm([rnd()*0.4-0.2,1,rnd()*0.4-0.2]);
+  const W={sys,type:sys.type,T,seed,axis,hOff:T.hOff,
+    cloudH:3200,atmoH:12000,cover:T.cover,
+    sunDecl:0.3+rnd()*0.15,sunPhase:0,
+    giantDir:norm([rnd()*2-1,rnd()*0.8-0.1,rnd()*2-1]),
+    giantPos:null,moonPos:null,beacons:[],spawnDir:null};
+  W.giantPos=scl(W.giantDir,600000);
+  W.moonPos=scl(norm([rnd()*2-1,rnd()*1.2-0.3,rnd()*2-1]),250000);
+  const brnd=mulberry((sys.seed^0xbeac0)>>>0);
+  let tries=0;
+  while(W.beacons.length<3&&tries<300){
+    tries++;
+    const d=norm([brnd()*2-1,brnd()*2-1,brnd()*2-1]);
+    const h=heightAt(W,d);
+    if(h<6)continue;
+    const n=normalAt(W,d,h);
+    if(1-dot(n,d)>0.5)continue;
+    let ok=true;
+    for(const b of W.beacons)if(dot(b.dir,d)>0.965)ok=false;
+    if(!ok)continue;
+    W.beacons.push({dir:d,pos:scl(d,R+h),h});
+  }
+  while(W.beacons.length<3){const d=norm([brnd()*2-1,brnd()*2-1,brnd()*2-1]);W.beacons.push({dir:d,pos:scl(d,R+Math.max(heightAt(W,d),0)),h:0});}
+  W.spawnDir=W.beacons[0].dir;
+  return W;
+}
+function heightAt(W,d){
+  const s=W.seed;
+  const c=fbm(d[0]*1.8+s[0],d[1]*1.8+s[1],d[2]*1.8+s[2]);
+  const m=ridge(d[0]*5.2+s[0]*1.7,d[1]*5.2+s[1]*1.7,d[2]*5.2+s[2]*1.7)*sstep(0.02,0.45,c);
+  return c*1500+m*1900-240+W.hOff;
+}
+function normalAt(W,d,h){
+  const e=1.6/R;
+  const t=norm(Math.abs(d[1])<0.99?cross([0,1,0],d):cross([1,0,0],d));
+  const b=cross(d,t);
+  const d1=norm(add(d,scl(t,e))),d2=norm(add(d,scl(b,e)));
+  const p=scl(d,R+h),p1=scl(d1,R+heightAt(W,d1)),p2=scl(d2,R+heightAt(W,d2));
+  let n=norm(cross(sub(p2,p),sub(p1,p)));
+  if(dot(n,d)<0)n=scl(n,-1);
+  return n;
+}
+function biomeAt(W,d,h,slope){
+  const T=W.T,s=W.seed;
+  const t=1.1-1.6*Math.pow(dot(d,W.axis),2)-h*0.00045+T.tOff;
+  const m=0.5+0.5*snoise(d[0]*3.3+s[0]*2.3,d[1]*3.3+s[1]*2.3,d[2]*3.3+s[2]*2.3)+T.mOff;
+  let c;
+  if(h<1.5)c=T.sand;
+  else if(slope>0.62)c=T.rock;
+  else if(t<0.18||h>1900)c=T.snow;
+  else if(m>0.58)c=T.forest;
+  else if(m<0.30)c=scl(T.sand,0.92);
+  else c=T.grass;
+  const v=0.9+0.2*snoise(d[0]*40,d[1]*40,d[2]*40);
+  return [c[0]*v,c[1]*v,c[2]*v];
+}
+function forestAt(W,d,h,slope){
+  const T=W.T,s=W.seed;
+  const t=1.1-1.6*Math.pow(dot(d,W.axis),2)-h*0.00045+T.tOff;
+  const m=0.5+0.5*snoise(d[0]*3.3+s[0]*2.3,d[1]*3.3+s[1]*2.3,d[2]*3.3+s[2]*2.3)+T.mOff;
+  return h>4&&h<1600&&slope<0.42&&t>0.24&&t<0.95&&m>0.5;
+}
+const FACES=[
+  {n:[1,0,0],t:[0,0,-1],b:[0,1,0]},{n:[-1,0,0],t:[0,0,1],b:[0,1,0]},
+  {n:[0,1,0],t:[1,0,0],b:[0,0,-1]},{n:[0,-1,0],t:[1,0,0],b:[0,0,1]},
+  {n:[0,0,1],t:[1,0,0],b:[0,1,0]},{n:[0,0,-1],t:[-1,0,0],b:[0,1,0]}];
+function faceOf(d){
+  const ax=Math.abs(d[0]),ay=Math.abs(d[1]),az=Math.abs(d[2]);
+  if(ax>=ay&&ax>=az)return d[0]>0?0:1;
+  if(ay>=az)return d[1]>0?2:3;
+  return d[2]>0?4:5;
+}
+function chartOf(d){
+  const f=FACES[faceOf(d)];
+  const dn=dot(d,f.n);
+  return {f,x:R*dot(d,f.t)/dn,y:R*dot(d,f.b)/dn};
+}
+function dirOfChart(f,x,y){return norm(add(f.n,add(scl(f.t,x/R),scl(f.b,y/R))));}
+let gl=null;
+function compile(type,src){
+  const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){
+    const log=gl.getShaderInfoLog(s);
+    throw new Error('着色器编译失败: '+log.slice(0,300));
+  }
+  return s;
+}
+function program(vs,fs){
+  const p=gl.createProgram();
+  gl.attachShader(p,compile(gl.VERTEX_SHADER,vs));
+  gl.attachShader(p,compile(gl.FRAGMENT_SHADER,fs));
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error('程序链接失败: '+gl.getProgramInfoLog(p).slice(0,200));
+  const locs={};
+  return {p,loc(n){if(!(n in locs))locs[n]=gl.getUniformLocation(p,n);return locs[n];},
+    use(){gl.useProgram(p);}};
+}
+function uni(pr,n,v){
+  const l=pr.loc(n);if(l===null)return;
+  if(typeof v==='number')gl.uniform1f(l,v);
+  else if(v.length===16)gl.uniformMatrix4fv(l,false,v);
+  else if(v.length===3)gl.uniform3fv(l,v);
+  else if(v.length===2)gl.uniform2fv(l,v);
+  else if(v.length===4)gl.uniform4fv(l,v);
+}
+function makeVAO(attrs,idx){
+  const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+  const bufs=[];
+  for(const a of attrs){
+    const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
+    gl.bufferData(gl.ARRAY_BUFFER,a.data,a.dynamic?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(a.loc);
+    gl.vertexAttribPointer(a.loc,a.size,gl.FLOAT,false,a.stride||0,a.offset||0);
+    if(a.divisor)gl.vertexAttribDivisor(a.loc,a.divisor);
+    bufs.push(b);
+  }
+  let ib=null,count=0;
+  if(idx){ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);count=idx.length;}
+  gl.bindVertexArray(null);
+  return {vao,bufs,ib,count};
+}
+function drawMesh(m,instances){
+  gl.bindVertexArray(m.vao);
+  if(instances!==undefined)gl.drawElementsInstanced(gl.TRIANGLES,m.count,gl.UNSIGNED_SHORT,0,instances);
+  else gl.drawElements(gl.TRIANGLES,m.count,gl.UNSIGNED_SHORT,0);
+}
+function sphereGeo(W,H){
+  const pos=[],idx=[];
+  for(let j=0;j<=H;j++){const ph=j/H*Math.PI;
+    for(let i=0;i<=W;i++){const th=i/W*TAU;
+      pos.push(Math.sin(ph)*Math.cos(th),Math.cos(ph),Math.sin(ph)*Math.sin(th));}}
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+    const a=j*(W+1)+i,b=a+1,c=a+W+1,d=c+1;
+    idx.push(a,b,d,a,d,c);}
+  return {pos:new Float32Array(pos),idx:new Uint16Array(idx)};
+}
+function radialGeo(rings,sectors){
+  const pos=[0,0,0],idx=[];
+  for(let i=0;i<rings;i++){
+    const t=(i+1)/rings, r=0.5*(Math.exp(t*11.5)-1);
+    for(let j=0;j<sectors;j++){const a=j/sectors*TAU;
+      pos.push(Math.cos(a)*r,0,Math.sin(a)*r);}}
+  for(let j=0;j<sectors;j++)idx.push(0,1+j,1+(j+1)%sectors);
+  for(let i=0;i<rings-1;i++){
+    const a0=1+i*sectors,b0=a0+sectors;
+    for(let j=0;j<sectors;j++){
+      const j1=(j+1)%sectors;
+      idx.push(a0+j,a0+j1,b0+j1,a0+j,b0+j1,b0+j);}}
+  return {pos:new Float32Array(pos),idx:new Uint16Array(idx)};
+}
+function quadGeo(){
+  return {pos:new Float32Array([-.5,0,0, .5,0,0, .5,1,0, -.5,1,0]),
+    uv:new Float32Array([0,0, 1,0, 1,1, 0,1]),idx:new Uint16Array([0,1,2,0,2,3])};
+}
+function annulusGeo(seg){
+  const pos=[],uv=[],idx=[];
+  for(let i=0;i<=seg;i++){const a=i/seg*TAU,c=Math.cos(a),s=Math.sin(a);
+    pos.push(c,0,s,c,0,s);uv.push(0,i/seg,1,i/seg);}
+  for(let i=0;i<seg;i++){const a=i*2;idx.push(a,a+1,a+3,a,a+3,a+2);}
+  return {pos:new Float32Array(pos),uv:new Float32Array(uv),idx:new Uint16Array(idx)};
+}
+function MeshBuilder(){
+  const pos=[],nrm=[],col=[],uv=[],idx=[];let n=0;
+  function tri(a,b,c,cl,em=0,uvs){
+    const nn=norm(cross(sub(b,a),sub(c,a)));
+    for(const p of [a,b,c]){pos.push(...p);nrm.push(...nn);col.push(cl[0],cl[1],cl[2],em);}
+    if(uvs)uv.push(...uvs);else uv.push(0,0,0,0,0,0);
+    idx.push(n,n+1,n+2);n+=3;
+  }
+  function quad(a,b,c,d,cl,em=0,uvs){
+    tri(a,b,c,cl,em,uvs?[uvs[0],uvs[1],uvs[2]]:null);
+    tri(a,c,d,cl,em,uvs?[uvs[0],uvs[2],uvs[3]]:null);
+  }
+  function cone(r0,r1,y0,y1,seg,cl,em=0,cx=0,cz=0){
+    for(let i=0;i<seg;i++){
+      const a0=i/seg*TAU,a1=(i+1)/seg*TAU;
+      const p0=[cx+Math.cos(a0)*r0,y0,cz+Math.sin(a0)*r0],p1=[cx+Math.cos(a1)*r0,y0,cz+Math.sin(a1)*r0];
+      const p2=[cx+Math.cos(a1)*r1,y1,cz+Math.sin(a1)*r1],p3=[cx+Math.cos(a0)*r1,y1,cz+Math.sin(a0)*r1];
+      if(r1>0.001)quad(p0,p1,p2,p3,cl,em);else tri(p0,p1,p2,cl,em);
+    }
+  }
+  function box(x0,x1,y0,y1,z0,z1,cl,em=0){
+    quad([x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1],cl,em);
+    quad([x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],cl,em);
+    quad([x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],cl,em);
+    quad([x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0],cl,em);
+    quad([x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0],cl,em);
+    quad([x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1],cl,em);
+  }
+  return {tri,quad,cone,box,done(){return {pos:new Float32Array(pos),nrm:new Float32Array(nrm),col:new Float32Array(col),uv:new Float32Array(uv),idx:new Uint16Array(idx)};}};
+}
+function treeGeo(){
+  const b=MeshBuilder();
+  b.cone(0.22,0.16,0,1.6,6,[0.36,0.26,0.18]);
+  b.cone(1.5,0.9,1.2,3.4,8,[0.85,1,0.85]);
+  b.cone(1.1,0.5,2.8,4.6,8,[0.95,1.05,0.95]);
+  b.cone(0.65,0.0,4.2,5.6,8,[1.05,1.1,1.05]);
+  return b.done();
+}
+function grassGeo(){
+  const pos=[],nrm=[],col=[],uv=[],idx=[];let n=0;
+  for(let k=0;k<2;k++){
+    const a=k*Math.PI/2,c=Math.cos(a)*0.5,s=Math.sin(a)*0.5;
+    const q=[[-c,0,-s],[c,0,s],[c,1,s],[-c,1,-s]];
+    const u=[[0,0],[1,0],[1,1],[0,1]];
+    for(const i of [0,1,2,0,2,3]){pos.push(...q[i]);nrm.push(0,1,0);col.push(1,1,1,0);uv.push(...u[i]);idx.push(n++);}
+  }
+  return {pos:new Float32Array(pos),nrm:new Float32Array(nrm),col:new Float32Array(col),uv:new Float32Array(uv),idx:new Uint16Array(idx)};
+}
+function rockGeo(){
+  const b=MeshBuilder();
+  const t=(1+Math.sqrt(5))/2;
+  let V=[[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]].map(norm);
+  const F=[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+  const rnd=mulberry(7);
+  V=V.map(v=>scl(v,0.8+rnd()*0.4));
+  for(const f of F){
+    const c=[0.55+rnd()*0.15,0.53+rnd()*0.13,0.5+rnd()*0.12];
+    b.tri(scl(V[f[0]],1),scl(V[f[1]],1),scl(V[f[2]],1),c);
+  }
+  return b.done();
+}
+function pylonGeo(){
+  const b=MeshBuilder();
+  b.cone(0.9,0.6,0,5,6,[0.2,0.32,0.45]);
+  b.cone(0.6,0.0,5,6.4,6,[0.27,0.88,1],1);
+  b.cone(0.0,0.45,6.4,7.2,6,[0.27,0.88,1],1);
+  return b.done();
+}
+function shipGeo(){
+  const b=MeshBuilder();
+  const hull=[0.87,0.9,0.95],acc=[1,0.69,0.33],dark=[0.16,0.2,0.28],ion=[0.27,0.88,1];
+  b.box(-0.9,0.9,0.5,1.5,-3.2,2.6,hull);
+  b.tri([-0.9,0.5,2.6],[0.9,0.5,2.6],[0,1.1,4.4],hull);
+  b.tri([-0.9,1.5,2.6],[0,1.1,4.4],[0.9,1.5,2.6],hull);
+  b.tri([-0.9,0.5,2.6],[0,1.1,4.4],[-0.9,1.5,2.6],hull);
+  b.tri([0.9,0.5,2.6],[0.9,1.5,2.6],[0,1.1,4.4],hull);
+  b.box(-0.5,0.5,1.5,2.0,0.8,2.2,dark);
+  b.box(-3.4,-0.9,0.7,1.0,-2.4,0.4,hull);
+  b.box(0.9,3.4,0.7,1.0,-2.4,0.4,hull);
+  b.box(-3.4,-3.0,0.7,1.9,-2.4,-0.6,acc);
+  b.box(3.0,3.4,0.7,1.9,-2.4,-0.6,acc);
+  b.box(-0.12,0.12,1.5,2.8,-3.2,-1.6,acc);
+  b.box(-0.55,0.55,0.7,1.3,-3.4,-3.2,ion,1);
+  b.box(-0.7,0.7,0.0,0.5,-2.6,-1.8,dark);
+  b.box(-0.7,0.7,0.0,0.5,1.4,2.2,dark);
+  return b.done();
+}
+function grassTexture(){
+  const c=document.createElement('canvas');c.width=c.height=64;
+  const x=c.getContext('2d');
+  x.clearRect(0,0,64,64);
+  for(let i=0;i<7;i++){
+    const bx=6+i*8+((i*37)%5),sw=2.6+((i*13)%3);
+    const g=x.createLinearGradient(0,64,0,4);
+    g.addColorStop(0,'#2c5a28');g.addColorStop(0.6,'#4d8f3c');g.addColorStop(1,'#8fc46a');
+    x.fillStyle=g;
+    x.beginPath();
+    x.moveTo(bx-sw,64);
+    x.quadraticCurveTo(bx-sw*0.4,30,bx+((i%3)-1)*5,4+((i*11)%9));
+    x.quadraticCurveTo(bx+sw*0.4,30,bx+sw,64);
+    x.closePath();x.fill();
+  }
+  const t=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  return t;
+}
+const LEVELS=9, GRID=12, SLOTS=49, CH_V=GRID*GRID+GRID*4, STRIDE=20;
+const LV_SIZE=L=>48*Math.pow(2,L);
+function chunkTemplate(S){
+  const local=[];
+  for(let j=0;j<GRID;j++)for(let i=0;i<GRID;i++)
+    local.push([(i/(GRID-1)-0.5)*S,(j/(GRID-1)-0.5)*S,false]);
+  const edges=[];
+  for(let i=0;i<GRID;i++)edges.push(i);
+  for(let i=0;i<GRID;i++)edges.push((GRID-1)*GRID+i);
+  for(let j=0;j<GRID;j++)edges.push(j*GRID);
+  for(let j=0;j<GRID;j++)edges.push(j*GRID+GRID-1);
+  for(const e of edges){const p=local[e];local.push([p[0],p[1],true]);}
+  const idx=[];
+  for(let j=0;j<GRID-1;j++)for(let i=0;i<GRID-1;i++){
+    const a=j*GRID+i,b=a+1,c=a+GRID,d=c+1;
+    idx.push(a,c,d,a,d,b);
+  }
+  const base=GRID*GRID,sk=S*0.14;
+  for(let e=0;e<4;e++){
+    for(let k=0;k<GRID-1;k++){
+      const e0=edges[e*GRID+k],e1=edges[e*GRID+k+1];
+      const s0=base+e*GRID+k,s1=s0+1;
+      idx.push(e0,e1,s1,e0,s1,s0);
+    }
+  }
+  return {local,idx,skirt:sk};
+}
+function terrainInit(){
+  G.levels=[];
+  for(let L=0;L<LEVELS;L++){
+    const S=LV_SIZE(L),tpl=chunkTemplate(S);
+    const vbo=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+    gl.bufferData(gl.ARRAY_BUFFER,SLOTS*CH_V*STRIDE*4,gl.DYNAMIC_DRAW);
+    const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+    const st=STRIDE*4;
+    const attrs=[[0,3,0],[1,3,12],[2,4,24],[3,3,40],[4,3,52],[5,3,64],[6,1,76]];
+    for(const [loc,size,off] of attrs){
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc,size,gl.FLOAT,false,st,off);
+    }
+    const ibo=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,SLOTS*tpl.idx.length*2,gl.DYNAMIC_DRAW);
+    gl.bindVertexArray(null);
+    G.levels.push({L,S,tpl,vbo,vao,ibo,idxCount:0,slots:new Map(),free:Array.from({length:SLOTS},(_,i)=>SLOTS-1-i),
+      data:new Float32Array(CH_V*STRIDE),idxDirty:true,base:null,face:-1});
+  }
+  G.terrQueue=[];
+}
+function terrainReset(){
+  for(const lv of G.levels){lv.slots.clear();lv.free=Array.from({length:SLOTS},(_,i)=>SLOTS-1-i);lv.idxCount=0;lv.idxDirty=true;lv.base=null;lv.face=-1;}
+  G.terrQueue=[];
+}
+function buildChunk(lv,key,cx,cy,face){
+  const W=G.world,S=lv.S,tpl=lv.tpl,f=FACES[face];
+  const chartX=(cx+0.5)*S,chartY=(cy+0.5)*S;
+  const dir=dirOfChart(f,chartX,chartY);
+  const h0=heightAt(W,dir);
+  const d=lv.data;
+  const e=1.6;
+  for(let v=0;v<CH_V;v++){
+    const [lx,lz,isSkirt]=tpl.local[v];
+    const dd=dirOfChart(f,chartX+lx,chartY+lz);
+    let h=heightAt(W,dd);
+    const dT=dirOfChart(f,chartX+lx+e,chartY+lz),dB=dirOfChart(f,chartX+lx,chartY+lz+e);
+    const hT=heightAt(W,dT),hB=heightAt(W,dB);
+    const p=scl(dd,R+h),pT=scl(dT,R+hT),pB=scl(dB,R+hB);
+    let n=norm(cross(sub(pB,p),sub(pT,p)));
+    if(dot(n,dd)<0)n=scl(n,-1);
+    const slope=1-dot(n,dd);
+    const col=biomeAt(W,dd,h,slope);
+    const o=v*STRIDE;
+    d[o]=lx;d[o+1]=isSkirt?h-tpl.skirt:h;d[o+2]=lz;
+    d[o+3]=n[0];d[o+4]=n[1];d[o+5]=n[2];
+    d[o+6]=col[0];d[o+7]=col[1];d[o+8]=col[2];d[o+9]=slope;
+    d[o+10]=dir[0];d[o+11]=dir[1];d[o+12]=dir[2];
+    d[o+13]=f.t[0];d[o+14]=f.t[1];d[o+15]=f.t[2];
+    d[o+16]=f.b[0];d[o+17]=f.b[1];d[o+18]=f.b[2];
+    d[o+19]=h0;
+  }
+  let slot=lv.slots.get(key);
+  if(slot===undefined){
+    if(!lv.free.length)return false;
+    slot=lv.free.pop();lv.slots.set(key,slot);lv.idxDirty=true;
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,lv.vbo);
+  gl.bufferSubData(gl.ARRAY_BUFFER,slot*CH_V*STRIDE*4,d);
+  return true;
+}
+function terrainUpdate(camDir,budget){
+  const ch=chartOf(camDir);
+  const face=faceOf(camDir);
+  let childExt=null;
+  const desired=[];
+  for(let L=0;L<LEVELS;L++){
+    const lv=G.levels[L],S=lv.S;
+    const bx=Math.round(ch.x/S)-3,by=Math.round(ch.y/S)-3;
+    const ext={x0:bx*S,x1:(bx+7)*S,y0:by*S,y1:(by+7)*S};
+    if(lv.face!==face){lv.slots.forEach((s,k)=>{lv.free.push(s);});lv.slots.clear();lv.idxDirty=true;}
+    lv.face=face;lv.base=[bx,by];
+    const want=new Set();
+    for(let dy=0;dy<7;dy++)for(let dx=0;dx<7;dx++){
+      const cx=bx+dx,cy=by+dy;
+      if(childExt){
+        const x0=cx*S,x1=(cx+1)*S,y0=cy*S,y1=(cy+1)*S;
+        if(x0>=childExt.x0+0.5&&x1<=childExt.x1-0.5&&y0>=childExt.y0+0.5&&y1<=childExt.y1-0.5)continue;
+      }
+      want.add(cx+','+cy);
+    }
+    let changed=false;
+    lv.slots.forEach((s,k)=>{if(!want.has(k)){lv.slots.delete(k);lv.free.push(s);changed=true;}});
+    if(changed)lv.idxDirty=true;
+    want.forEach(k=>{
+      if(!lv.slots.has(k)){
+        const [cx,cy]=k.split(',').map(Number);
+        const dist=Math.hypot((cx+0.5)*S-ch.x,(cy+0.5)*S-ch.y);
+        desired.push({lv,key:k,cx,cy,face,pri:L*1e7+dist});
+      }
+    });
+    childExt=ext;
+  }
+  desired.sort((a,b)=>a.pri-b.pri);
+  G.terrQueue=desired;
+  let built=0;
+  while(G.terrQueue.length&&built<budget){
+    const j=G.terrQueue.shift();
+    if(j.lv.slots.has(j.key))continue;
+    if(buildChunk(j.lv,j.key,j.cx,j.cy,j.face))built++;
+    else break;
+  }
+  for(const lv of G.levels){
+    if(!lv.idxDirty)continue;
+    const idx=new Uint16Array(lv.slots.size*lv.tpl.idx.length);
+    let o=0;
+    lv.slots.forEach(slot=>{
+      const base=slot*CH_V;
+      for(const i of lv.tpl.idx)idx[o++]=base+i;
+    });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,lv.ibo);
+    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,idx);
+    lv.idxCount=idx.length;lv.idxDirty=false;
+  }
+}
+function terrainProgress(){
+  let have=0,want=0;
+  for(const lv of G.levels){have+=lv.slots.size;want+=SLOTS;}
+  return have/want;
+}
+const FLORA_CELL=24;
+function floraInit(){
+  const mk=(geo,max)=>{
+    const inst=new Float32Array(max*10);
+    const ib=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,ib);
+    gl.bufferData(gl.ARRAY_BUFFER,inst.byteLength,gl.DYNAMIC_DRAW);
+    const base=makeVAO([
+      {loc:0,size:3,data:geo.pos},{loc:1,size:3,data:geo.nrm},
+      {loc:2,size:4,data:geo.col},{loc:3,size:2,data:geo.uv}],geo.idx);
+    gl.bindVertexArray(base.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER,ib);
+    const st=40;
+    gl.enableVertexAttribArray(4);gl.vertexAttribPointer(4,3,gl.FLOAT,false,st,0);gl.vertexAttribDivisor(4,1);
+    gl.enableVertexAttribArray(5);gl.vertexAttribPointer(5,4,gl.FLOAT,false,st,12);gl.vertexAttribDivisor(5,1);
+    gl.enableVertexAttribArray(6);gl.vertexAttribPointer(6,3,gl.FLOAT,false,st,28);gl.vertexAttribDivisor(6,1);
+    gl.bindVertexArray(null);
+    return {...base,inst,ib,max,count:0,drawN:0};
+  };
+  G.flora={trees:mk(treeGeo(),600),grass:mk(grassGeo(),2400),rocks:mk(rockGeo(),160),
+    cell:null,slices:[],sliceI:0,qualMul:1};
+}
+function floraReset(){G.flora.cell=null;G.flora.slices=[];G.flora.sliceI=0;
+  G.flora.trees.count=0;G.flora.grass.count=0;G.flora.rocks.count=0;
+  G.flora.trees.drawN=0;G.flora.grass.drawN=0;G.flora.rocks.drawN=0;}
+function floraPlan(camDir){
+  const ch=chartOf(camDir),f=FACES[faceOf(camDir)];
+  const cx=Math.floor(ch.x/FLORA_CELL),cy=Math.floor(ch.y/FLORA_CELL);
+  const key=faceOf(camDir)+':'+cx+':'+cy;
+  if(G.flora.cell===key)return;
+  G.flora.cell=key;
+  G.flora.slices=[];
+  const q=G.flora.qualMul;
+  const jobs=[
+    {mesh:G.flora.trees,rad:11,per:2,kind:'tree',max:Math.floor(600*q)},
+    {mesh:G.flora.rocks,rad:9,per:1,kind:'rock',max:Math.floor(160*q)},
+    {mesh:G.flora.grass,rad:3,per:26,kind:'grass',max:Math.floor(2400*q)}];
+  for(const j of jobs){
+    const cells=[];
+    for(let dy=-j.rad;dy<=j.rad;dy++)for(let dx=-j.rad;dx<=j.rad;dx++)cells.push([cx+dx,cy+dy]);
+    G.flora.slices.push({...j,cells,ci:0});
+  }
+  G.flora.sliceI=0;
+}
+function floraStepV2(){
+  const F=G.flora,W=G.world;
+  if(!F.slices.length)return;
+  let work=0;
+  while(work<130&&F.sliceI<F.slices.length){
+    const j=F.slices[F.sliceI];
+    const m=j.mesh;
+    while(j.ci<j.cells.length&&work<130){
+      const [cx,cy]=j.cells[j.ci];
+      const rnd=mulberry((cx*73856093^cy*19349663^W.sys*83492791)>>>0);
+      for(let k=0;k<j.per&&m.count<j.max;k++){
+        const x=(cx+rnd())*FLORA_CELL,y=(cy+rnd())*FLORA_CELL;
+        const d=dirOfChart(FACES[faceOf(G.cam.pos)],x,y);
+        const h=heightAt(W,d);
+        work++;
+        if(j.kind==='grass'&&h<2)continue;
+        if(j.kind!=='grass'&&h<3)continue;
+        const n=normalAt(W,d,h);work+=2;
+        const slope=1-dot(n,d);
+        if(j.kind==='tree'&&!forestAt(W,d,h,slope))continue;
+        if(j.kind==='rock'&&slope<0.2&&rnd()>0.3)continue;
+        if(j.kind==='grass'&&(slope>0.5||(!forestAt(W,d,h,slope)&&rnd()>0.4)))continue;
+        const pos=scl(d,R+h-0.15);
+        const o=m.count*10;
+        m.inst[o]=pos[0];m.inst[o+1]=pos[1];m.inst[o+2]=pos[2];
+        m.inst[o+3]=j.kind==='tree'?0.8+rnd()*1.6:j.kind==='rock'?0.5+rnd()*1.8:0.5+rnd()*0.7;
+        m.inst[o+4]=rnd()*TAU;m.inst[o+5]=rnd()*10;m.inst[o+6]=0;
+        const tv=0.8+rnd()*0.4;
+        m.inst[o+7]=tv;m.inst[o+8]=tv*(0.9+rnd()*0.2);m.inst[o+9]=tv;
+        m.count++;
+      }
+      j.ci++;
+    }
+    if(j.ci>=j.cells.length){
+      gl.bindBuffer(gl.ARRAY_BUFFER,m.ib);
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,m.inst.subarray(0,m.count*10));
+      m.drawN=m.count;
+      m.count=0;
+      F.sliceI++;
+    }
+  }
+}
