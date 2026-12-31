@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>深空 · 引擎恢复舱预览</title>
+<style>
+  html,body{margin:0;height:100%;background:#05070f}
+  #cg{position:fixed;inset:0;display:grid;place-items:center;padding:20px;background:#05070f;color:#eaf2ff;overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;-webkit-user-select:none;user-select:none}
+  .cg-nebula{position:absolute;inset:-20%;pointer-events:none;
+    background:radial-gradient(900px 620px at 78% -8%,#1a2a52 0%,transparent 62%),
+      radial-gradient(700px 520px at 8% 108%,#241a4d 0%,transparent 60%),
+      radial-gradient(420px 300px at 50% 55%,rgba(45,212,191,.06) 0%,transparent 70%);
+    animation:breathe 14s ease-in-out infinite alternate}
+  .cg-stars{position:absolute;inset:-60px;pointer-events:none;opacity:.9;background-size:520px 420px;animation:drift 90s linear infinite alternate;
+    background-image:radial-gradient(1px 1px at 22px 34px,rgba(255,255,255,.85) 50%,transparent 51%),
+      radial-gradient(1px 1px at 180px 120px,rgba(255,255,255,.5) 50%,transparent 51%),
+      radial-gradient(1.5px 1.5px at 320px 60px,rgba(190,215,255,.8) 50%,transparent 51%),
+      radial-gradient(1px 1px at 430px 210px,rgba(255,255,255,.55) 50%,transparent 51%),
+      radial-gradient(1px 1px at 90px 300px,rgba(255,255,255,.45) 50%,transparent 51%),
+      radial-gradient(1.5px 1.5px at 260px 380px,rgba(190,215,255,.6) 50%,transparent 51%),
+      radial-gradient(1px 1px at 470px 330px,rgba(255,255,255,.5) 50%,transparent 51%)}
+  @keyframes drift{to{transform:translate3d(46px,28px,0)}}
+  @keyframes breathe{to{transform:scale(1.05)}}
+  @keyframes in{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+  @keyframes pulse{50%{opacity:.35}}
+  .cg-panel{position:relative;width:min(620px,100%);max-height:calc(100dvh - 40px);overflow:auto;padding:32px 28px 22px;border-radius:22px;
+    background:rgba(13,20,38,.96);border:1px solid rgba(148,180,255,.18);box-shadow:0 24px 80px rgba(0,0,0,.6);
+    animation:in .45s cubic-bezier(.2,.9,.25,1) both;scrollbar-width:thin;scrollbar-color:#33507e transparent}
+  .cg-panel::-webkit-scrollbar{width:8px}
+  .cg-panel::-webkit-scrollbar-thumb{background:#33507e;border-radius:4px}
+  .cg-panel::-webkit-scrollbar-thumb:hover{background:#4f8dff}
+  .cg-panel::-webkit-scrollbar-track{background:transparent}
+  .cg-eyebrow{display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.22em;color:#93a7cc}
+  .cg-dot{width:8px;height:8px;border-radius:50%;background:#ff6b6b;box-shadow:0 0 12px #ff6b6b;animation:pulse 1.6s infinite}
+  h1{margin:10px 0 8px;font-size:29px;font-weight:700;letter-spacing:.06em;
+    background:linear-gradient(100deg,#eaf2ff,#9db8ff 55%,#c4b5fd);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .cg-lead{font-size:14px;line-height:1.8;color:#b9c8e8}
+  .cg-lead b{color:#3ddc97;font-weight:600}
+  .cg-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0 12px}
+  .cg-stat{padding:10px 12px;border-radius:12px;background:rgba(79,141,255,.07);border:1px solid rgba(148,180,255,.14)}
+  .cg-stat span{display:block;font-size:11px;color:#93a7cc;letter-spacing:.08em}
+  .cg-stat b{font-size:14px;font-weight:600}
+  .ok{color:#3ddc97}.warn{color:#f0b429}.bad{color:#ff6b6b}.info{color:#7fb0ff}
+  .cg-reason{font-size:12.5px;color:#ff9d9d;margin-bottom:16px}
+  button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  .cg-primary{display:flex;align-items:center;gap:14px;width:100%;min-height:60px;padding:12px 18px;border-radius:16px;
+    background:linear-gradient(135deg,#3b82f6,#8b5cf6);text-align:left;box-shadow:0 10px 30px rgba(90,120,255,.35);transition:transform .12s ease}
+  .cg-primary:active{transform:scale(.97)}
+  .cg-btn-txt b{display:block;font-size:16.5px}
+  .cg-btn-txt small{font-size:12px;opacity:.85}
+  .cg-ring{width:36px;height:36px;flex:none}
+  .cg-ring circle{fill:none;stroke-width:3}
+  .cg-ring-bg{stroke:rgba(255,255,255,.25)}
+  .cg-ring-fg{stroke:#fff;stroke-linecap:round;stroke-dasharray:94.25;transform:rotate(-90deg);transform-origin:center;transition:stroke-dashoffset .1s linear}
+  .cg-row{display:flex;gap:10px;margin-top:10px}
+  .cg-second,.cg-ghost{flex:1;min-height:50px;border-radius:14px;font-size:14.5px;transition:transform .12s ease}
+  .cg-second{background:rgba(148,180,255,.12);border:1px solid rgba(148,180,255,.25)}
+  .cg-ghost{background:transparent;border:1px solid rgba(148,180,255,.16);color:#93a7cc}
+  .cg-second:active,.cg-ghost:active{transform:scale(.97)}
+  .cg-tips{margin:18px 0 6px;padding-left:18px;font-size:12.5px;line-height:2;color:#93a7cc}
+  .cg-cloud{display:inline-block;margin-top:6px;font-size:13px;color:#7fb0ff;text-decoration:none;border-bottom:1px solid rgba(127,176,255,.4)}
+  footer{margin-top:16px;font-size:11.5px;color:#67789a}
+  footer a{color:#93a7cc}
+  @media (max-height:560px){h1{font-size:24px}.cg-panel{padding:22px 20px 16px}}
+</style>
+</head>
+<body>
+<div id="cg" role="dialog" aria-modal="true">
+  <div class="cg-nebula"></div><div class="cg-stars"></div>
+  <section class="cg-panel">
+    <p class="cg-eyebrow"><span class="cg-dot"></span>DEEP SPACE · 引擎监护</p>
+    <h1>图形引擎失速</h1>
+    <p class="cg-lead">宇宙已完整下载并缓存，但这台 iPad 的显存不足以继续渲染，WebGPU 设备被系统回收。<b>重启不会重新下载。</b></p>
+    <div class="cg-stats">
+      <div class="cg-stat"><span>磁盘缓存</span><b id="cg-cache" class="info">检测中…</b></div>
+      <div class="cg-stat"><span>WEBGPU</span><b id="cg-gpu" class="info">…</b></div>
+      <div class="cg-stat"><span>画质</span><b class="info">PERFORMANCE</b></div>
+      <div class="cg-stat"><span>已自动重启</span><b class="ok">0 次</b></div>
+    </div>
+    <p class="cg-reason">◈ 引擎监护预览（预览模式）</p>
+    <button type="button" id="cg-lite" class="cg-primary">
+      <svg viewBox="0 0 36 36" class="cg-ring" aria-hidden="true"><circle cx="18" cy="18" r="15" class="cg-ring-bg"/><circle cx="18" cy="18" r="15" class="cg-ring-fg" id="cg-ring"/></svg>
+      <span class="cg-btn-txt"><b>重新启动 · 轻量模式</b><small id="cg-sub">10 秒后自动重启</small></span>
+    </button>
+    <div class="cg-row">
+      <button type="button" id="cg-asis" class="cg-second">原样重试</button>
+      <button type="button" id="cg-stay" class="cg-ghost">留在此页</button>
+    </div>
+    <ul class="cg-tips">
+      <li>重启前关闭其他 App 与 Safari 标签页，给显存腾出空间</li>
+      <li>保持横屏、屏幕常亮；切后台会冻结加载</li>
+      <li>若连续失速，8GB 内存已到物理极限——云端串流可秒进且本机零负担</li>
+    </ul>
+    <a class="cg-cloud" href="https://github.com/Jack-hub-zhr/deepspace/blob/main/gpu-host/README.md" target="_blank" rel="noopener">云端秒进方案 ↗</a>
+    <footer>基于 <a href="https://github.com/Eray114514/Deep-Space" target="_blank" rel="noopener">Eray114514 的 深空 Deep Space</a></footer>
+  </section>
+</div>
+<script>
+  const gpu = document.getElementById('cg-gpu');
+  gpu.textContent = navigator.gpu ? '可用' : '不可用';
+  gpu.className = navigator.gpu ? 'ok' : 'bad';
+  const cacheEl = document.getElementById('cg-cache');
+  if (self.caches) caches.keys().then(ks => {
+    const ok = ks.some(k => k.startsWith('deepspace-pad-'));
+    cacheEl.textContent = ok ? '已建立 · 免下载' : '未建立';
+    cacheEl.className = ok ? 'ok' : 'warn';
+  }).catch(() => { cacheEl.textContent = '未知'; cacheEl.className = 'warn'; });
+  else { cacheEl.textContent = '不支持'; cacheEl.className = 'warn'; }
+
+  const ring = document.getElementById('cg-ring'), sub = document.getElementById('cg-sub');
+  let left = 10, timer = setInterval(() => {
+    left -= 0.1;
+    ring.style.strokeDashoffset = String(94.25 * (1 - Math.max(left, 0) / 10));
+    sub.textContent = Math.ceil(Math.max(left, 0)) + ' 秒后自动重启';
+    if (left <= 0) { clearInterval(timer); location.replace('./?lite=1&quality=performance'); }
+  }, 100);
+  document.getElementById('cg-stay').addEventListener('click', () => { clearInterval(timer); ring.style.display = 'none'; sub.textContent = '已取消自动重启'; });
+  document.getElementById('cg-lite').addEventListener('click', () => location.replace('./?lite=1&quality=performance'));
+  document.getElementById('cg-asis').addEventListener('click', () => location.replace('./'));
+</script>
+</body>
+</html>
