@@ -20,7 +20,19 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   if (req.headers.has('range')) return;            // audio streaming passes through
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // scan-asset host keeps its own logic
+  if (url.origin !== self.location.origin) {
+    // [lite] ?lite=1 on the page (8 GB iPads): cut the Megascans site so the
+    // game falls back to its bundled/procedural surfaces — less RAM, less to
+    // download. Any window in lite mode covers worker fetches too.
+    if (url.hostname === 'dp-assets.eray.top') {
+      e.respondWith((async () => {
+        const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const lite = wins.some(c => { try { return new URL(c.url).searchParams.has('lite'); } catch { return false; } });
+        return lite ? Response.error() : fetch(req);
+      })());
+    }
+    return;
+  }
 
   if (req.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('/index.html')) {
     e.respondWith((async () => {
